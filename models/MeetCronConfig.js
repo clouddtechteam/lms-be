@@ -39,6 +39,10 @@ const meetCronConfigSchema = new mongoose.Schema({
   lastRunAt: {
     type: Date
   },
+  lastGeneratedAt: {
+    type: Date,
+    default: null
+  },
   lastRunStatus: {
     type: String,
     enum: ['idle', 'running', 'success', 'failed', 'partial'],

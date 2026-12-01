@@ -5,7 +5,12 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import MeetCronConfig from '../models/MeetCronConfig.js';
-import { reloadCron, runMeetingGenerationJob } from '../utils/cronService.js';
+import {
+  reloadCron,
+  runMeetingGenerationJob,
+  getNextScheduledRunAt,
+  getAnchorGeneratedDate
+} from '../utils/cronService.js';
 import { deleteZoomMeeting } from '../utils/zoomCrudService.js';
 export const getMeetByBatch = async (req, res) => {
   try {
@@ -237,7 +242,11 @@ export const getCronConfig = async (req, res) => {
     if (!config) {
       config = await MeetCronConfig.create({});
     }
-    res.json(config);
+    res.json({
+      ...config.toObject(),
+      lastGeneratedAt: getAnchorGeneratedDate(config),
+      nextRunAt: getNextScheduledRunAt(config)
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -263,7 +272,14 @@ export const updateCronConfig = async (req, res) => {
     await config.save();
     await reloadCron();
 
-    res.json({ message: 'Cron configuration saved and reloaded', config });
+    res.json({
+      message: 'Cron configuration saved and reloaded',
+      config: {
+        ...config.toObject(),
+        lastGeneratedAt: getAnchorGeneratedDate(config),
+        nextRunAt: getNextScheduledRunAt(config)
+      }
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -281,7 +297,7 @@ export const triggerCronNow = async (req, res) => {
 
 /**
  * Public webhook endpoint for external schedulers (e.g. cron-job.org / Render Cron)
- * to wake up Render Free tier at 2:00 AM IST and trigger meeting sync
+ * to wake up Render Free tier at 2:00 AM IST and trigger meeting sync if due
  */
 export const wakeAndSyncCron = async (req, res) => {
   try {
@@ -293,7 +309,13 @@ export const wakeAndSyncCron = async (req, res) => {
     }
 
     console.log('[MeetCron] External wake-and-sync triggered at:', new Date().toISOString());
-    const results = await runMeetingGenerationJob({ isManual: false });
+    const results = await runMeetingGenerationJob({ isManual: false, enforceSchedule: true });
+    if (results.skipped) {
+      return res.json({
+        message: 'External cron check completed (skipped — not due yet)',
+        results
+      });
+    }
     res.json({ message: 'External cron sync completed successfully', results });
   } catch (error) {
     res.status(500).json({ message: error.message });
